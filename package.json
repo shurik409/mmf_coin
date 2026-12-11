@@ -13,7 +13,9 @@
     "node-fetch": "^2.3.0",
     "node-telegram-bot-api": "^0.30.0",
     "qr-image": "^3.2.0",
-    "qrcode-reader": "^1.0.4"
+    "qrcode-reader": "^1.0.4",
+    "jpeg-js": "^0.4.4",
+    "jsqr": "^1.4.0"
   },
   "devDependencies": {},
   "scripts": {
