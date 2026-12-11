@@ -20,21 +20,26 @@ const crypto = require('crypto');
 
 
 
-async function setNewUser(userId, userColection, from){
-    // const userColection = client.db("mmfcoins").collection("users.balance");
-
-    let user = await userColection.insertOne({
-        id: `${userId}`,
+function newUser(userId, from) {
+    return {
+        _id: String(userId),
+        id: String(userId),
         firstName: from.first_name,
         lastName: from.last_name,
         userName: from.username,
         balance: 0,
-        operations: [{
-            type: 'Create',
-            time: new Date(Date.now()).toString()
-        }]
-    })
-    return user.ops[0];
+        operations: [{ type: 'Create', time: new Date().toString() }]
+    };
+}
+
+async function setNewUser(userId, users, from) {
+    const data = newUser(userId, from);
+    const result = await users.findOneAndUpdate(
+        { _id: data._id },
+        { $setOnInsert: data },
+        { upsert: true, returnOriginal: false }
+    );
+    return result.value;
 }
 
 const getBalance = async (userId, from) =>{
@@ -71,44 +76,62 @@ const getBalanceFromClient = async (client, userId, from) => {
 
 
 const addToBalance = async (userId, qrHash, from) => {
-    userData = await new Promise((res, rej) => {
-        client = new MongoClient(uri, { useNewUrlParser: true })
-        client.connect(async err => {
-            if(err) console.log(err);
-            const userColection = client.db("mmfcoins").collection("users.balance");
-            const qrCodesColection = client.db("mmfcoins").collection("qrcodes");
-            let qrCode = await qrCodesColection.findOne({id: qrHash});
-            let data;
-            if(!qrCode.activated){
-                let balance = await getBalanceFromClient(client, userId, from);
-                let count = parseInt(qrCode.value);
-                qrCode.activated = true;
-                
-                balance.balance += count;
-                balance.operations.push({
-                    type:`Change balance on ${count}`,
-                    time: new Date(Date.now()).toString()
-                })
-                await qrCodesColection.findOneAndReplace({id: qrHash}, qrCode);
-                let userBalace = await userColection.findOneAndReplace({id: `${userId}`}, balance);
-                data = Object.assign({
-                    added: true,
-                    text: 'Успешно',
-                    addedValue: count
-                }, userBalace.value);
-            } else {
-                data = {
-                    added: false,
-                    text: 'Этот QrCode уже использовался'
-                }
+    const client = await MongoClient.connect(uri, { useNewUrlParser: true });
+    const session = client.startSession();
+    try {
+        const db = client.db('mmfcoins');
+        const codes = db.collection('qrcodes');
+        const users = db.collection('users.balance');
+        const redeem = async () => {
+            const code = await codes.findOne({ id: qrHash }, { session });
+            if (!code || !/^-?\d+$/.test(String(code.value)) || !Number.isSafeInteger(Number(code.value))) {
+                return { added: false, text: 'Недействительный QR-код' };
             }
-            await client.close();
-            res(data)
-        })
-    });
-    console.log(2, userData);
-    return userData;
-}
+            if (code.activated !== false) {
+                return { added: false, text: 'Этот QrCode уже использовался' };
+            }
+
+            const existing = await users.findOne({ id: String(userId) }, { session });
+            const user = existing || newUser(userId, from);
+            const count = Number(code.value);
+            if (!Number.isSafeInteger(user.balance + count)) {
+                return { added: false, text: 'Недопустимое изменение баланса' };
+            }
+
+            const claimed = await codes.updateOne(
+                { _id: code._id, activated: false }, { $set: { activated: true } }, { session }
+            );
+            if (claimed.modifiedCount !== 1) {
+                return { added: false, text: 'Этот QrCode уже использовался' };
+            }
+
+            const operation = { type: `Change balance on ${count}`, time: new Date().toString() };
+            if (existing) {
+                await users.updateOne(
+                    { _id: user._id }, { $inc: { balance: count }, $push: { operations: operation } }, { session }
+                );
+            } else {
+                await users.insertOne({
+                    ...user, balance: count, operations: [...user.operations, operation]
+                }, { session });
+            }
+            return { added: true, text: 'Успешно', addedValue: count };
+        };
+
+        session.startTransaction();
+        try {
+            const result = await redeem();
+            await session.commitTransaction();
+            return result;
+        } catch (error) {
+            if (session.inTransaction()) await session.abortTransaction();
+            throw error;
+        }
+    } finally {
+        await session.endSession();
+        await client.close();
+    }
+};
 
 const addQrCode = async(value, from) => {
 
