@@ -9,12 +9,13 @@
     "buffer": "^5.2.1",
     "filereader": "^0.10.3",
     "fs": "0.0.1-security",
-    "jimp": "^0.6.1",
     "mongodb": "^3.2.3",
     "node-fetch": "^2.3.0",
     "node-telegram-bot-api": "^0.30.0",
     "qr-image": "^3.2.0",
-    "qrcode-reader": "^1.0.4"
+    "qrcode-reader": "^1.0.4",
+    "jpeg-js": "^0.4.4",
+    "jsqr": "^1.4.0"
   },
   "devDependencies": {},
   "scripts": {
@@ -24,5 +25,8 @@
     "node": "10.15.0"
   },
   "author": "",
-  "license": "ISC"
+  "license": "ISC",
+  "overrides": {
+    "form-data@>=2 <2.5.4": "2.5.5"
+  }
 }

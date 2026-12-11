@@ -2,7 +2,7 @@ process.env.NTBA_FIX_319 = 1
 const mongodbClient = require('./mongodb')
 const TelegramBot = require('node-telegram-bot-api');
 const qr = require('qr-image');
-const fetch = require('node-fetch');
+const readTelegramQr = require('./read-telegram-qr');
 
 const token = '802358275:AAF50V5R3lPrTrmkhVjYoI1O3wlOGu5lUpQ';
 
@@ -68,26 +68,16 @@ bot.onText(/\/balance/, async (msg, match) => {
 //     bot.sendMessage(chatId, `You ${msg.data} coin`);
 // });
 
-bot.on('photo', (msg) => {
+bot.on('photo', async (msg) => {
     const chatId = msg.chat.id;
-    bot.getFile(msg.photo[msg.photo.length - 1].file_id).then(data => parseFile(chatId, data.file_path, msg));
+    try {
+        const value = await readTelegramQr(bot, msg.photo[msg.photo.length - 1]);
+        if (value) return await fromQrResult(chatId, value, msg);
+    } catch {
+        // Download and decoding errors can contain the Telegram file URL.
+    }
+    await bot.sendMessage(chatId, 'Что-то не то, повторите ещё раз');
 })
-
-async function parseFile(chatId, file_path, msg){
-    console.log(file_path);
-    console.log(`http://api.qrserver.com/v1/read-qr-code/?fileurl=https://api.telegram.org/file/bot${token}/${file_path}`);
-    fetch(`http://api.qrserver.com/v1/read-qr-code/?fileurl=https://api.telegram.org/file/bot${token}/${file_path}`)
-        .then(data => data.json())
-        .then(data => {
-            if(data[0].symbol[0].data){
-                value = data[0].symbol[0].data;
-                console.log('Result', value);
-                fromQrResult(chatId, value, msg);
-            } else{
-                bot.sendMessage(chatId, 'Что-то не то, повторите ещё раз');
-            }
-        });
-}
 
 async function fromQrResult(chatId, result, msg) {
     let queryResult = await mongodbClient.addToBalance(chatId, result, msg.from);
